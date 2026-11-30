@@ -1,0 +1,1 @@
+Alembic es como Git, pero para la estructura de tu base de datos. Cada cambio en las tablas queda como un script versionado. Alembic anota la revisión aplicada en una tabla alembic_version dentro de la propia base. Así, cuando agreguemos productos, ventas o monedas, actualizaremos las tablas sin borrar datos.

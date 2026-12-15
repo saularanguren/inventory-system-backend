@@ -2,7 +2,7 @@ from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import Date, cast, func, literal_column, select
+from sqlalchemy import Date, case, cast, func, literal_column, select
 from sqlalchemy.orm import Session
 
 from app.models import Currency, Product, Sale, SalePayment
@@ -96,7 +96,28 @@ def build_sales_summary(db: Session, period: SalesPeriod) -> SalesPeriodSummary:
     in_range = (Sale.created_at >= start, Sale.created_at < end)
 
     # Ventas por día: se agrupa por la fecha de Venezuela, no la de UTC
+        # Ventas por día: se agrupa por la fecha de Venezuela, no la de UTC
     day = cast(func.timezone(CARACAS_SQL, Sale.created_at), Date)
+
+    def in_currency(currency: Currency, rate_column):
+        """Ingresos del día en esa moneda. Si la venta fue en esa moneda, el total exacto;
+        si no, el total en Bs entre la tasa que guardó esa venta. 'missing' cuenta las
+        ventas que no tienen esa tasa."""
+        total = func.sum(
+            case(
+                (Sale.currency == currency, Sale.total),
+                else_=Sale.total_bs / rate_column,
+            )
+        )
+        missing = func.count(Sale.id).filter(
+            Sale.currency != currency, rate_column.is_(None)
+        )
+        return total, missing
+
+    usd, usd_missing = in_currency(Currency.USD, Sale.rate_usd)
+    eur, eur_missing = in_currency(Currency.EUR, Sale.rate_eur)
+    usdt, usdt_missing = in_currency(Currency.USDT, Sale.rate_usdt)
+
     day_rows = {
         row.day: row
         for row in db.execute(
@@ -104,11 +125,24 @@ def build_sales_summary(db: Session, period: SalesPeriod) -> SalesPeriodSummary:
                 day.label("day"),
                 func.count(Sale.id).label("sales_count"),
                 func.sum(Sale.total_bs).label("total_bs"),
+                usd.label("usd"),
+                usd_missing.label("usd_missing"),
+                eur.label("eur"),
+                eur_missing.label("eur_missing"),
+                usdt.label("usdt"),
+                usdt_missing.label("usdt_missing"),
             )
             .where(*in_range)
             .group_by(day)
         )
     }
+
+    def cell(row, name: str) -> Decimal | None:
+        if row is None:
+            return Decimal("0")  # día sin ventas
+        if getattr(row, f"{name}_missing"):
+            return None  # falta una tasa: es mejor no mostrar un total incompleto
+        return _money(getattr(row, name) or Decimal("0"))
 
     # La lista incluye también los días sin ventas, con ceros
     by_day = []
@@ -119,10 +153,17 @@ def build_sales_summary(db: Session, period: SalesPeriod) -> SalesPeriodSummary:
             DaySales(
                 day=current,
                 sales_count=row.sales_count if row else 0,
+                total_usd=cell(row, "usd"),
+                total_eur=cell(row, "eur"),
+                total_usdt=cell(row, "usdt"),
                 total_bs=row.total_bs if row else Decimal("0"),
             )
         )
         current += timedelta(days=1)
+
+    def period_total(attribute: str) -> Decimal | None:
+        values = [getattr(d, attribute) for d in by_day]
+        return None if any(v is None for v in values) else sum(values, Decimal("0"))
 
     # Pagos recibidos por método y moneda, de mayor a menor en Bs
     amount_bs_sum = func.sum(SalePayment.amount_bs)
@@ -155,6 +196,9 @@ def build_sales_summary(db: Session, period: SalesPeriod) -> SalesPeriodSummary:
         date_to=last,
         sales_count=sum(d.sales_count for d in by_day),
         total_bs=sum((d.total_bs for d in by_day), Decimal("0")),
+        total_usd=period_total("total_usd"),
+        total_eur=period_total("total_eur"),
+        total_usdt=period_total("total_usdt"),
         by_day=by_day,
         by_method=by_method,
     )

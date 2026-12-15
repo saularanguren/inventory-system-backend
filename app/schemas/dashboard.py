@@ -29,6 +29,9 @@ class SalesPeriod(enum.StrEnum):
 class DaySales(BaseModel):
     day: date
     sales_count: int
+    total_usd: Decimal | None  # None = a alguna venta de ese día le falta la tasa
+    total_eur: Decimal | None
+    total_usdt: Decimal | None
     total_bs: Decimal
 
 
@@ -45,6 +48,9 @@ class SalesPeriodSummary(BaseModel):
     date_from: date
     date_to: date
     sales_count: int
+    total_usd: Decimal | None
+    total_eur: Decimal | None
+    total_usdt: Decimal | None
     total_bs: Decimal
     by_day: list[DaySales]
     by_method: list[MethodTotal]

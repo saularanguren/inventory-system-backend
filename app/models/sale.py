@@ -76,6 +76,11 @@ class Sale(Base):
     tax: Mapped[Decimal] = mapped_column(Numeric(14, 2))
     total: Mapped[Decimal] = mapped_column(Numeric(14, 2))
     total_bs: Mapped[Decimal] = mapped_column(Numeric(18, 2))
+    # Tasa de cada moneda (Bs por unidad) en el momento de la venta: así los reportes
+    # en dólares, euros o USDT no cambian cuando cambian las tasas
+    rate_usd: Mapped[Decimal | None] = mapped_column(Numeric(20, 8))
+    rate_eur: Mapped[Decimal | None] = mapped_column(Numeric(20, 8))
+    rate_usdt: Mapped[Decimal | None] = mapped_column(Numeric(20, 8))
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), index=True

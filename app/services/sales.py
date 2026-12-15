@@ -18,7 +18,7 @@ from app.models import (
     PaymentCurrency
 )
 from app.schemas.sale import SaleCreate
-from app.services.exchange_rates import get_latest_rate
+from app.services.exchange_rates import get_latest_rate, get_latest_rates
 from app.services.inventory_config import get_config
 from app.services.money import money
 
@@ -68,6 +68,10 @@ def create_sale(db: Session, user: User, data: SaleCreate) -> Sale:
             409,
         )
     rate = rate_row.rate
+
+    # Tasa de cada moneda en este momento, para los reportes por moneda
+    snapshot = {c: row.rate for c, row in get_latest_rates(db).items()}
+    snapshot[config.preferred_currency] = rate
 
     # Cantidad pedida por producto (si un producto viene repetido, se suman)
     quantities: dict[int, int] = defaultdict(int)
@@ -203,6 +207,9 @@ def create_sale(db: Session, user: User, data: SaleCreate) -> Sale:
         tax=totals.tax,
         total=totals.total,
         total_bs=total_bs,
+        rate_usd=snapshot.get(Currency.USD),
+        rate_eur=snapshot.get(Currency.EUR),
+        rate_usdt=snapshot.get(Currency.USDT),
         items=items,
         payments=payments,
         history=[
